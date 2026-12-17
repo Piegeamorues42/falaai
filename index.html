@@ -132,6 +132,13 @@ details.panel .panel-body{padding:0 18px 18px}
 .fc-word.answer{color:var(--green)}
 .fc-sub{font-size:1rem;color:var(--muted);margin-top:8px}
 .fc-example{margin-top:18px;font-size:1.02rem;line-height:1.5;background:var(--bg);border-radius:14px;padding:13px 15px;width:100%}
+.fc-example.front{font-style:italic;margin-top:12px}
+.diff-box{margin:8px auto 2px;text-align:left;background:var(--bg);border-radius:12px;padding:9px 12px;font-size:1rem;line-height:1.55;max-width:100%}
+.diff-box .dr{display:flex;gap:10px;align-items:baseline}
+.diff-box .dl{flex:0 0 82px;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700}
+.dw-bad{color:#E05A47;text-decoration:line-through;font-weight:700}
+.dw-miss{color:#2E9E5B;font-weight:700;text-decoration:underline}
+.dw-acc{color:#F2A541;font-weight:700}
 .fc-example .tr{display:block;font-size:.84rem;color:var(--muted);margin-top:5px}
 .fc-example mark{background:var(--yellow);border-radius:4px;padding:0 3px;font-weight:700;color:#10312A}
 .fc-ptpt{margin-top:11px;display:inline-flex;align-items:center;gap:7px;background:var(--tint-blue);color:var(--blue-ink);font-size:.85rem;font-weight:700;border-radius:99px;padding:7px 13px}
@@ -1043,7 +1050,7 @@ function vocabSeed(){
     C(d21,"quem","qui","Quem é você?","Qui es-tu ?"),
     C(d21,"onde","où","Onde fica a estação?","Où se trouve la gare ?","","<b>onde</b> = statique · <b>aonde</b> = avec mouvement (vais où)."),
     C(d21,"quando","quand","Quando você chega?","Quand est-ce que tu arrives ?"),
-    C(d21,"como","comment","Como você está?","Comment vas-tu ?","","<b>Como assim?</b> = Comment ça ? <b>Como é que...?</b> = tournure orale fréquente."),
+    C(d21,"como","comment ; comme","Como você está?","Comment vas-tu ?","","<b>Como assim?</b> = Comment ça ? <b>Como é que...?</b> = tournure orale fréquente."),
     C(d21,"por que","pourquoi","Por que você não veio?","Pourquoi tu n'es pas venu ?","","Question : <b>por que</b> (début) / <b>por quê</b> (fin). Réponse : <b>porque</b>."),
     C(d21,"quanto","combien","Quanto custa?","Combien ça coûte ?","","Accord : <b>quantos / quantas</b> + nom : quantas pessoas?"),
     C(d21,"qual","lequel / quel","Qual é o seu nome?","Quel est ton nom ?","","Pluriel <b>quais</b>. Souvent là où le français dit « quel »."),
@@ -1815,6 +1822,8 @@ function freshState(){
 function mergeSeedInto(state){
   if (!state.decks) state.decks = [];
   if (!state.cards) state.cards = [];
+  const FR_FIX = {"como|comment":"comment ; comme"};
+  state.cards.forEach(c => { if (c.kind === "vocab"){ const f = FR_FIX[norm(c.pt) + "|" + norm(c.fr)]; if (f) c.fr = f; } });
   const seed = vocabSeed();
   // 1) decks par nom -> remap des ids du seed vers les ids réels
   const byName = {};
@@ -2052,6 +2061,57 @@ function rate(g){
   save(); render();
 }
 function quitSession(){ session = null; go("home"); }
+
+/* ---------- v7 : comparaison réponse / correction ---------- */
+function lcsDiff(A, B, key, strict, join){
+  const n = A.length, m = B.length, L = Array.from({length:n+1}, () => Array(m+1).fill(0));
+  for (let i = n-1; i >= 0; i--) for (let j = m-1; j >= 0; j--)
+    L[i][j] = key(A[i]) === key(B[j]) ? L[i+1][j+1] + 1 : Math.max(L[i+1][j], L[i][j+1]);
+  let i = 0, j = 0; const u = [], g = [];
+  while (i < n && j < m){
+    if (key(A[i]) === key(B[j])){
+      const acc = strict(A[i]) !== strict(B[j]);
+      u.push(acc ? `<span class="dw-acc">${esc(A[i])}</span>` : esc(A[i]));
+      g.push(acc ? `<span class="dw-acc">${esc(B[j])}</span>` : esc(B[j])); i++; j++;
+    } else if (L[i+1][j] >= L[i][j+1]){ u.push(`<span class="dw-bad">${esc(A[i])}</span>`); i++; }
+    else { g.push(`<span class="dw-miss">${esc(B[j])}</span>`); j++; }
+  }
+  while (i < n) u.push(`<span class="dw-bad">${esc(A[i++])}</span>`);
+  while (j < m) g.push(`<span class="dw-miss">${esc(B[j++])}</span>`);
+  return {u:u.join(join), g:g.join(join), same:L[0][0]};
+}
+function wdiff(user, sol){
+  const P = /[!?.,;:«»"¿¡]/g;
+  const tok = s => String(s).trim().split(/\s+/).filter(Boolean);
+  const U = tok(user), G = tok(sol);
+  if (U.length === 1 && G.length === 1){
+    const c = s => [...s.replace(P,"")];
+    return lcsDiff(c(U[0]), c(G[0]), ch => norm(ch).toLowerCase(), ch => ch.toLowerCase(), "");
+  }
+  return lcsDiff(U, G, w => norm(w).replace(P,"").toLowerCase(), w => w.toLowerCase().replace(P,""), " ");
+}
+function bestSol(user, sols){
+  let best = sols[0], sc = -1;
+  sols.forEach(s => { const d = wdiff(user, s).same; if (d > sc){ sc = d; best = s; } });
+  return best;
+}
+function diffBox(user, sol){
+  const d = wdiff(user, sol);
+  return `<div class="diff-box"><div class="dr"><span class="dl">Ta réponse</span><span>${d.u || "<i>(vide)</i>"}</span></div><div class="dr"><span class="dl">Correction</span><span>${d.g}</span></div></div>`;
+}
+function checkDictee(){
+  const card = currentCard(); const i = document.getElementById("w-input");
+  const user = (i ? i.value : "").trim(); if (!user){ toast("Écris ce que tu entends ✍️"); return; }
+  const P = s => norm(s).replace(/[!?.,;:«»"]/g,"").replace(/\s+/g," ").trim().toLowerCase();
+  const strict = s => String(s).toLowerCase().replace(/[!?.,;:«»"]/g,"").replace(/\s+/g," ").trim();
+  const goods = String(card.pt).split("/").map(s => s.trim());
+  let level = "ko";
+  if (goods.some(g => strict(g) === strict(user))) level = "ok";
+  else if (goods.some(g => P(g) === P(user))) level = "accent";
+  session.typed = {user, level, sol: bestSol(user, goods), dictee: true};
+  reveal();
+}
+
 function checkWrite(){
   const card = currentCard(); const i = document.getElementById("w-input");
   const user = (i ? i.value : "").trim(); if (!user){ toast("Écris ta réponse ✍️"); return; }
@@ -2061,7 +2121,7 @@ function checkWrite(){
   let level = "ko";
   if (goods.some(g => raw(g) === raw(user) || strip(g) === strip(user))) level = "ok";
   else if (goods.some(g => norm(strip(g)) === norm(strip(user)))) level = "accent";
-  session.typed = {user, level};
+  session.typed = {user, level, sol: bestSol(user, goods.slice(0, -1).length ? goods.slice(0, -1) : goods)};
   reveal();
 }
 
@@ -2540,15 +2600,17 @@ function viewSession(){
         setTimeout(() => speak(card.pt), 250);
         body = `
         ${`<div class="fc-ctx">${deck?deck.emoji:""} ${esc(card.ctx||(deck?deck.name:""))} · ${levelOf(card)}${paretoTier(card)?" · Pareto "+paretoTier(card):""}</div>`}
-        <div class="fc-sub">🎧 Écoute et trouve le sens</div>
+        <div class="fc-sub">🎧 Écoute, écris ce que tu entends et trouve le sens</div>
         <div style="margin:10px 0">${speakBtn(card.pt,"2.6rem",true)}</div>
-        <div class="reveal-zone"><button class="btn btn-primary" style="min-width:220px" onclick="reveal()">Voir la réponse</button>${known}</div>`;
+        <input type="text" id="w-input" class="ex-input" placeholder="Écris ce que tu entends (facultatif)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')checkDictee()">
+        <div class="reveal-zone"><button class="btn btn-primary" style="min-width:220px" onclick="(document.getElementById('w-input').value.trim()?checkDictee():reveal())">Vérifier / voir la réponse</button>${known}</div>`;
       } else if (mode === "write" && dir === "fr2pt"){
         setTimeout(() => { const i = document.getElementById("w-input"); if (i) i.focus(); }, 60);
         body = `
         ${`<div class="fc-ctx">${deck?deck.emoji:""} ${esc(card.ctx||(deck?deck.name:""))} · ${levelOf(card)}${paretoTier(card)?" · Pareto "+paretoTier(card):""}</div>`}
         <div class="fc-word">${esc(front)}</div>
         <div class="fc-sub">⌨️ Écris-le en portugais (avec l'article)</div>
+        ${card.exFr&&!card.sentence?`<div class="fc-example front">${esc(card.exFr)}</div>`:""}
         <input type="text" id="w-input" class="ex-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')checkWrite()">
         <div class="reveal-zone"><button class="btn btn-primary" style="min-width:220px" onclick="checkWrite()">Vérifier</button>${known}</div>`;
       } else {
@@ -2557,13 +2619,14 @@ function viewSession(){
         <div class="fc-word">${esc(front)}${dir==="pt2fr"?" "+speakBtn(card.pt,"1.3rem",true):""}</div>
         ${dir==="pt2fr"&&S.settings.showPhon!==false?`<div class="fc-phon">[ ${esc(phonOf(card.pt))} ]</div>`:""}
         <div class="fc-sub">${dir==="fr2pt"?"Comment dit-on en portugais ?":"Que veut dire ce mot ?"}</div>
+        ${dir==="fr2pt"&&card.exFr&&!card.sentence?`<div class="fc-example front">${esc(card.exFr)}</div>`:""}${dir==="pt2fr"&&card.ex&&!card.sentence?`<div class="fc-example front">${highlight(card.ex,card.pt)} ${speakBtn(card.ex,"1rem",true)}</div>`:""}
         <div class="reveal-zone"><button class="btn btn-primary" style="min-width:220px" onclick="reveal()">Voir la réponse</button>${known}</div>`;
       }
     } else {
       body = `
         <div class="fc-word" style="font-size:1.05rem;color:var(--muted);font-weight:600">${esc(dir==="fr2pt"?card.fr:card.pt)}</div>
         ${`<div class="fc-ctx">${deck?deck.emoji:""} ${esc(card.ctx||(deck?deck.name:""))} · ${levelOf(card)}${paretoTier(card)?" · Pareto "+paretoTier(card):""}</div>`}
-        ${session.typed?`<div class="gap-result ${session.typed.level==="ok"?"ok":session.typed.level==="accent"?"accent":"ko"}" style="margin:6px 0">${session.typed.level==="ok"?"✅ Parfait !":session.typed.level==="accent"?"🟠 Presque, attention aux accents. Tu as écrit « "+esc(session.typed.user)+" »":"❌ Tu as écrit « "+esc(session.typed.user)+" »"}</div>`:""}
+        ${session.typed?`<div class="gap-result ${session.typed.level==="ok"?"ok":session.typed.level==="accent"?"accent":"ko"}" style="margin:6px 0">${session.typed.level==="ok"?"✅ Parfait !":session.typed.level==="accent"?"🟠 Presque, attention aux accents":(session.typed.dictee?"❌ Pas tout à fait, compare :":"❌ Pas tout à fait, compare :")}${session.typed.level!=="ok"?diffBox(session.typed.user, session.typed.sol||card.pt):""}</div>`:""}
         <div class="fc-word answer" style="margin-top:4px">${esc(dir==="fr2pt"?card.pt:card.fr)} ${speakBtn(card.pt,"1.3rem",true)}</div>
         ${S.settings.showPhon!==false?`<div class="fc-phon">[ ${esc(phonOf(card.pt))} ]</div>`:""}
         ${dir==="pt2fr"?"":""}${card.ptpt?`<div class="fc-ptpt-sub">🇵🇹 ${esc(card.ptpt)}</div>`:""}
@@ -3054,8 +3117,8 @@ function viewEx(){
   let fb = "";
   if (a){
     const sol = it.t === "trad" ? it.a[0] : it.t === "gap" ? it.s.replace("___", it.a) : it.opts ? it.opts[it.a] : "";
-    fb = `<div class="gap-result ${a.ok?(a.accent?"accent":"ok"):"ko"}">${a.ok?(a.accent?"🟠 Juste, attention aux accents :":"✅ Bravo !"):"❌ Pas tout à fait. La bonne réponse :"}
-      ${(!a.ok||a.accent)&&sol?`<span class="corr">${esc(sol)}</span>`:""}${it.rule?`<div class="rule">📌 ${esc(it.rule)}</div>`:""}${it.t==="trad"||it.t==="gap"?` ${speakBtn(it.t==="gap"?it.s.replace("___",it.a):it.a[0],"1rem",true)}`:""}</div>
+    fb = `<div class="gap-result ${a.ok?(a.accent?"accent":"ok"):"ko"}">${a.ok?(a.accent?"🟠 Juste, attention aux accents :":"✅ Bravo !"):((it.t==="trad"||it.t==="gap")&&a.user?"❌ Pas tout à fait, compare :":"❌ Pas tout à fait. La bonne réponse :")}
+      ${(!a.ok||a.accent)&&sol?((it.t==="trad"||it.t==="gap")&&a.user?diffBox(it.t==="gap"?a.user:a.user, it.t==="gap"?it.a:bestSol(a.user,it.a)):`<span class="corr">${esc(sol)}</span>`):""}${(!a.ok||a.accent)&&it.t==="gap"?`<div class="corr" style="margin-top:6px">${esc(sol)}</div>`:""}${it.rule?`<div class="rule">📌 ${esc(it.rule)}</div>`:""}${it.t==="trad"||it.t==="gap"?` ${speakBtn(it.t==="gap"?it.s.replace("___",it.a):it.a[0],"1rem",true)}`:""}</div>
       ${!a.ok&&(it.t==="trad"||it.t==="gap")?`<button class="know-btn" onclick="acceptMine()">👍 Ma réponse « ${esc(a.user)} » est aussi correcte</button>`:""}
       <button class="btn btn-primary" style="margin-top:14px" onclick="exNext()">Suivant →</button>`;
   } else if (it.t === "gap" || it.t === "trad"){
