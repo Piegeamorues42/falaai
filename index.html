@@ -1964,8 +1964,14 @@ function memDist(){
 let brVoice = null;
 function pickVoice(){
   const vs = window.speechSynthesis ? speechSynthesis.getVoices() : [];
-  brVoice = vs.find(v => /pt[-_]BR/i.test(v.lang) && /luciana|felipe|francisca|google/i.test(v.name))
-         || vs.find(v => /pt[-_]BR/i.test(v.lang))
+  const br = vs.filter(v => /pt[-_]BR/i.test(v.lang));
+  const chosen = S && S.settings && S.settings.voice;
+  const HQ = /enhanced|premium|aprimorad|améliorée|amelioree|natural/i;
+  brVoice = (chosen && vs.find(v => v.name === chosen))
+         || br.find(v => HQ.test(v.name) && /felipe|luciana/i.test(v.name))
+         || br.find(v => HQ.test(v.name))
+         || br.find(v => /felipe|luciana|francisca|google/i.test(v.name))
+         || br[0]
          || vs.find(v => /^pt/i.test(v.lang)) || null;
 }
 if (window.speechSynthesis){
@@ -1974,12 +1980,24 @@ if (window.speechSynthesis){
 }
 function speak(text, slow){
   if (!window.speechSynthesis || !text) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "pt-BR";
-  if (brVoice) u.voice = brVoice;
-  u.rate = slow ? 0.6 : (S && S.settings && S.settings.slowVoice ? 0.75 : 0.92);
-  speechSynthesis.speak(u);
+  const ss = window.speechSynthesis;
+  if (ss.speaking || ss.pending) ss.cancel();
+  if (ss.paused) ss.resume();
+  if (!brVoice) pickVoice();
+  const rate = slow ? 0.6 : (S && S.settings && S.settings.slowVoice ? 0.75 : 0.92);
+  const make = withVoice => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "pt-BR"; u.rate = rate; u.volume = 1;
+    if (withVoice && brVoice) u.voice = brVoice;
+    return u;
+  };
+  let started = false;
+  const u = make(true);
+  u.onstart = () => { started = true; };
+  u.onerror = () => { if (!started){ started = true; ss.cancel(); ss.speak(make(false)); } };
+  ss.speak(u);
+  // iOS : si la voix choisie ne démarre pas (voix pas complètement téléchargée…), on relance avec la voix par défaut
+  setTimeout(() => { if (!started && !ss.speaking){ started = true; ss.cancel(); ss.speak(make(false)); } }, 1200);
 }
 function speakBtn(text, size, withSlow){
   const t = esc(text).replace(/'/g,"\\'");
@@ -2618,7 +2636,6 @@ function viewSession(){
         ${`<div class="fc-ctx">${deck?deck.emoji:""} ${esc(card.ctx||(deck?deck.name:""))} · ${levelOf(card)}${paretoTier(card)?" · Pareto "+paretoTier(card):""}</div>`}
         <div class="fc-word">${esc(front)}${dir==="pt2fr"?" "+speakBtn(card.pt,"1.3rem",true):""}</div>
         ${dir==="pt2fr"&&S.settings.showPhon!==false?`<div class="fc-phon">[ ${esc(phonOf(card.pt))} ]</div>`:""}
-        <div class="fc-sub">${dir==="fr2pt"?"Comment dit-on en portugais ?":"Que veut dire ce mot ?"}</div>
         ${dir==="fr2pt"&&card.exFr&&!card.sentence?`<div class="fc-example front">${esc(card.exFr)}</div>`:""}${dir==="pt2fr"&&card.ex&&!card.sentence?`<div class="fc-example front">${highlight(card.ex,card.pt)} ${speakBtn(card.ex,"1rem",true)}</div>`:""}
         <div class="reveal-zone"><button class="btn btn-primary" style="min-width:220px" onclick="reveal()">Voir la réponse</button>${known}</div>`;
       }
@@ -2731,7 +2748,10 @@ function viewSettings(){
       <button class="${!S.settings.autoSpeak?'on':''}" onclick="S.settings.autoSpeak=false;save();render()">Coupée</button>
       <button class="${S.settings.slowVoice?'on':''}" onclick="S.settings.slowVoice=!S.settings.slowVoice;save();render()">🐢 Voix plus lente</button>
     </div>
-    <p class="hint">La voix utilise la synthèse vocale de ton appareil en pt-BR. Sur iPhone : Réglages → Accessibilité → Contenu énoncé → Voix → Portugais (Brésil) → télécharge « Luciana » pour la meilleure qualité.</p>
+    ${(() => { const vs = window.speechSynthesis ? speechSynthesis.getVoices().filter(v => /^pt/i.test(v.lang)) : []; return vs.length ? `<label class="field">Voix portugaise</label>
+    <select onchange="S.settings.voice=this.value;save();pickVoice();speak('Olá, tudo bem?')"><option value="">Automatique (meilleure voix trouvée)</option>${vs.map(v => `<option value="${esc(v.name)}" ${S.settings.voice===v.name?"selected":""}>${esc(v.name)} · ${esc(v.lang)}</option>`).join("")}</select>
+    <p class="hint">Voix utilisée : <b>${brVoice?esc(brVoice.name):"aucune"}</b> <button class="btn btn-ghost btn-sm" onclick="speak('Olá, tudo bem?')">🔊 Tester</button></p>` : ""; })()}
+    <p class="hint">La voix utilise la synthèse vocale de ton appareil. Sur iPhone : Réglages → Accessibilité → Contenu énoncé → Voix → Portugais (Brésil), puis télécharge « Felipe (Aprimorada) » ou « Luciana (Aprimorada) ». Ferme et rouvre FalaAí ensuite.</p>
     <label class="field">Nouveaux mots par jour</label>
     <input type="number" min="0" max="100" value="${S.settings.newPerDay}" onchange="S.settings.newPerDay=Math.max(0,parseInt(this.value)||0);save();toast('Enregistré ✓')">
     <p class="hint">10/jour = ~300 mots/mois, rythme durable. Le compteur vaut pour tous les modules confondus.</p>
