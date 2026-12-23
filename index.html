@@ -947,7 +947,8 @@ const TRAVEL = [
 ["Imprévus","Perdi meu celular.","J'ai perdu mon portable."],["Imprévus","Meu voo foi cancelado.","Mon vol a été annulé."],["Imprévus","Posso carregar o celular aqui?","Je peux recharger mon portable ici ?"],["Imprévus","Você pode me ajudar?","Tu peux m'aider ?"],["Imprévus","Não tem problema.","Pas de problème."],["Imprévus","Que pena!","Dommage !"],["Imprévus","Espera um pouquinho.","Attends un petit peu."],["Imprévus","Calma!","Du calme !"],["Imprévus","Nossa!","Ouah ! Mince ! (surprise)"],["Imprévus","Tá bom.","D'accord."],
 ];
 
-const todayStr = () => new Date().toISOString().slice(0,10);
+const dayStr = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); // jour LOCAL (toISOString donnerait le jour UTC)
+const todayStr = () => dayStr(new Date());
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const norm = s => String(s||"").toLowerCase().trim().replace(/\s+/g," ").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -1879,8 +1880,20 @@ if (!S || !S.cards || !S.decks){
   S.version = SCHEMA_VERSION;
   save();
 }
-if (S.daily.date !== todayStr()){ S.daily = {date:todayStr(), introduced:0, reviewed:0}; save(); }
-function save(){ localStorage.setItem(LS_KEY, JSON.stringify(S)); }
+// Nouveau jour : remet le quota à zéro, même si l'app est restée ouverte depuis la veille
+function rollDay(){
+  if (S.daily.date === todayStr()) return false;
+  S.daily = {date:todayStr(), introduced:0, reviewed:0}; save(); return true;
+}
+rollDay();
+document.addEventListener("visibilitychange", () => { if (!document.hidden && rollDay() && S.view === "home") render(); });
+var saveFailed; // var : save() est déjà appelée plus haut, au chargement
+function save(){
+  try { localStorage.setItem(LS_KEY, JSON.stringify(S)); saveFailed = false; }
+  catch(e){ // mémoire pleine ou bloquée : on prévient une fois au lieu de bloquer l'app
+    if (!saveFailed){ saveFailed = true; setTimeout(() => toast("⚠️ Progression non enregistrée : mémoire du navigateur pleine ou bloquée. Fais une sauvegarde dans Réglages."), 0); }
+  }
+}
 
 /* ---------- Thème ---------- */
 function applyTheme(){
@@ -1898,7 +1911,7 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", app
 const FIRST = {hard:1, good:2, vgood:4, easy:7};
 function isDue(c){ if (c.banned) return false; if (c.acq) return c.acq === "chk" && c.acqCheck && c.acqCheck <= todayStr(); return c.reps > 0 && c.due <= todayStr(); }
 function isNew(c){ return !c.banned && !c.acq && c.reps === 0; }
-function addDays(n){ const d=new Date(); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); }
+function addDays(n){ const d=new Date(); d.setDate(d.getDate()+n); return dayStr(d); }
 function intervalFor(card, g){
   const first = card.reps === 0 || card.interval === 0;
   if (first) return FIRST[g];
@@ -1910,6 +1923,7 @@ function intervalFor(card, g){
   return Math.min(365, Math.max(1, n));
 }
 function grade(card, g){
+  rollDay();
   S.daily.reviewed++;
   const L = logDay(); L.rev++; if (card.reps === 0 && g !== "again") L.nw++;
   if (card.acq === "chk"){ // vérification à 6 mois d'un mot acquis
@@ -1940,7 +1954,7 @@ function touchStreak(){
   const t = todayStr();
   if (S.streak.last === t) return;
   const y = new Date(); y.setDate(y.getDate()-1);
-  S.streak.count = (S.streak.last === y.toISOString().slice(0,10)) ? S.streak.count + 1 : 1;
+  S.streak.count = (S.streak.last === dayStr(y)) ? S.streak.count + 1 : 1;
   S.streak.last = t;
 }
 
@@ -2000,7 +2014,7 @@ function speak(text, slow){
   setTimeout(() => { if (!started && !ss.speaking){ started = true; ss.cancel(); ss.speak(make(false)); } }, 1200);
 }
 function speakBtn(text, size, withSlow){
-  const t = esc(text).replace(/'/g,"\\'");
+  const t = esc(text).replace(/&#39;/g,"\\&#39;");
   return `<button class="speak-btn" style="${size?`font-size:${size}`:""}" onclick="event.stopPropagation();speak('${t}')" title="Écouter 🇧🇷">🔊</button>`
     + (withSlow ? `<button class="speak-btn slow" style="${size?`font-size:${size}`:""}" onclick="event.stopPropagation();speak('${t}',true)" title="Écouter lentement">🐢</button>` : "");
 }
@@ -3319,7 +3333,7 @@ function viewTravel(){
    ============================================================ */
 function viewStats(){
   const days = [];
-  for (let i = 29; i >= 0; i--){ const d = new Date(); d.setDate(d.getDate()-i); const k = d.toISOString().slice(0,10); days.push([k, (S.log && S.log[k]) || {rev:0,nw:0,acq:0,ok:0}]); }
+  for (let i = 29; i >= 0; i--){ const d = new Date(); d.setDate(d.getDate()-i); const k = dayStr(d); days.push([k, (S.log && S.log[k]) || {rev:0,nw:0,acq:0,ok:0}]); }
   const max = Math.max(5, ...days.map(([,v]) => v.rev + v.ok));
   const weeks = [0,1,2,3].map(w => days.slice(w*7+2, w*7+9).reduce((a,[,v]) => a + v.nw + v.acq, 0));
   const v = S.cards.filter(c => c.kind === "vocab");
@@ -3424,7 +3438,7 @@ function downloadReminder(){
   const t = (document.getElementById("remind-time") || {}).value || S.settings.remindTime || "19:00";
   S.settings.remindTime = t; save();
   const [h, m] = t.split(":");
-  const d = new Date(); const ymd = d.toISOString().slice(0,10).replace(/-/g,"");
+  const d = new Date(); const ymd = dayStr(d).replace(/-/g,"");
   const ics = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//FalaAi//FR","BEGIN:VEVENT",
     "UID:falaai-rappel-" + Date.now() + "@falaai","DTSTAMP:" + ymd + "T000000Z",
     "DTSTART:" + ymd + "T" + h.padStart(2,"0") + m.padStart(2,"0") + "00","DURATION:PT15M","RRULE:FREQ=DAILY",
