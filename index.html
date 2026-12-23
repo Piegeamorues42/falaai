@@ -2608,6 +2608,8 @@ function gradesHtml(card){
   <div class="ban-row">${card.reps===0&&!card.acq?`<button class="ban-btn" onclick="rateAcq(true)">👌 Je le connais déjà (ne plus le montrer)</button>`:`<button class="ban-btn" onclick="rateAcq(false)">✅ Acquis : sortir des révisions${S.settings.acqCheck?" (vérif. dans 6 mois)":""}</button>`}</div>
   <p class="kb-hint">⌨️ Espace = révéler · touches 1 à 5 = noter</p>`;
 }
+// Recto FR → PT : le son donne la réponse, il est donc proposé comme un indice, sur demande
+const audioHint = card => `<div class="fc-sub">💡 Indice audio ${speakBtn(card.pt,"1.3rem",true)}</div>`;
 function viewSession(){
   const card = currentCard();
   if (!card) return sessionDoneHtml();
@@ -2642,6 +2644,7 @@ function viewSession(){
         ${`<div class="fc-ctx">${deck?deck.emoji:""} ${esc(card.ctx||(deck?deck.name:""))} · ${levelOf(card)}${paretoTier(card)?" · Pareto "+paretoTier(card):""}</div>`}
         <div class="fc-word">${esc(front)}</div>
         <div class="fc-sub">⌨️ Écris-le en portugais (avec l'article)</div>
+        ${audioHint(card)}
         ${card.exFr&&!card.sentence?`<div class="fc-example front">${esc(card.exFr)}</div>`:""}
         <input type="text" id="w-input" class="ex-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')checkWrite()">
         <div class="reveal-zone"><button class="btn btn-primary" style="min-width:220px" onclick="checkWrite()">Vérifier</button>${known}</div>`;
@@ -2649,6 +2652,7 @@ function viewSession(){
         body = `
         ${`<div class="fc-ctx">${deck?deck.emoji:""} ${esc(card.ctx||(deck?deck.name:""))} · ${levelOf(card)}${paretoTier(card)?" · Pareto "+paretoTier(card):""}</div>`}
         <div class="fc-word">${esc(front)}${dir==="pt2fr"?" "+speakBtn(card.pt,"1.3rem",true):""}</div>
+        ${dir==="fr2pt"?audioHint(card):""}
         ${dir==="pt2fr"&&S.settings.showPhon!==false?`<div class="fc-phon">[ ${esc(phonOf(card.pt))} ]</div>`:""}
         ${dir==="fr2pt"&&card.exFr&&!card.sentence?`<div class="fc-example front">${esc(card.exFr)}</div>`:""}${dir==="pt2fr"&&card.ex&&!card.sentence?`<div class="fc-example front">${highlight(card.ex,card.pt)} ${speakBtn(card.ex,"1rem",true)}</div>`:""}
         <div class="reveal-zone"><button class="btn btn-primary" style="min-width:220px" onclick="reveal()">Voir la réponse</button>${known}</div>`;
@@ -2680,7 +2684,7 @@ function viewSession(){
     if (!session.revealed){
       body = `
         <div><span class="tense-chip">${TENSES[card.tense]}</span><span class="reg-chip ${card.reg?'r':'i'}">${card.reg?"régulier":"irrégulier"}</span></div>
-        <div class="fc-word">${esc(card.verb)}</div>
+        <div class="fc-word">${esc(card.verb)} ${speakBtn(card.verb,"1.3rem",true)}</div>
         <div class="fc-sub">${esc(card.fr)} : conjugue <b>${card.tense==="sfut"?"quando eu":card.tense==="simp"?"se eu":"eu"}</b> → ?</div>
         <div class="reveal-zone"><button class="btn btn-primary" style="min-width:220px" onclick="reveal()">Voir la conjugaison</button></div>`;
     } else {
